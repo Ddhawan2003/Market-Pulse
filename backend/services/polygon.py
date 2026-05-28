@@ -1,31 +1,74 @@
+import asyncio
 import os
+from datetime import date, timedelta
+
 import httpx
+import yfinance as yf
 
-# TODO: implement real Polygon.io client
-# Docs: https://polygon.io/docs
+_BASE = "https://api.polygon.io"
 
 
-async def fetch_daily_close(ticker: str, date: str) -> dict:
-    """Return OHLCV data for a ticker on a given date (YYYY-MM-DD).
+def _key() -> str:
+    return os.environ["POLYGON_API_KEY"]
 
-    TODO: GET https://api.polygon.io/v1/open-close/{ticker}/{date}?apiKey=...
+
+def _yf_fetch(ticker: str, start: str, end: str):
+    """Synchronous yfinance call — invoked via asyncio.to_thread."""
+    return yf.Ticker(ticker).history(start=start, end=end, auto_adjust=True)
+
+
+async def fetch_daily_close(ticker: str, trade_date: str) -> dict | None:
+    """Return OHLCV for ticker on trade_date (YYYY-MM-DD) via Yahoo Finance.
+
+    Yahoo Finance is free with no API key and covers all major US equities.
+    Returns None if the market was closed or data is unavailable.
     """
-    _ = os.environ.get("POLYGON_API_KEY")
+    next_d = (date.fromisoformat(trade_date) + timedelta(days=1)).isoformat()
+    df = await asyncio.to_thread(_yf_fetch, ticker, trade_date, next_d)
+
+    if df is None or df.empty:
+        return None
+
+    row = df.iloc[0]
     return {
         "ticker": ticker,
-        "date": date,
-        "open": 0.0,
-        "high": 0.0,
-        "low": 0.0,
-        "close": 0.0,
-        "volume": 0,
+        "date": trade_date,
+        "open": float(row["Open"]),
+        "high": float(row["High"]),
+        "low": float(row["Low"]),
+        "close": float(row["Close"]),
+        "volume": int(row["Volume"]),
     }
 
 
-async def fetch_news(ticker: str, date: str, limit: int = 10) -> list[dict]:
-    """Return recent news articles for a ticker around a given date.
+async def fetch_news(ticker: str, trade_date: str, limit: int = 10) -> list[dict]:
+    """Return news articles from Polygon published within 3 days before trade_date.
 
-    TODO: GET https://api.polygon.io/v2/reference/news?ticker={ticker}&published_utc.lte={date}&apiKey=...
+    Falls back to an empty list if the Polygon key lacks access.
     """
-    _ = os.environ.get("POLYGON_API_KEY")
-    return []
+    from_date = (date.fromisoformat(trade_date) - timedelta(days=3)).isoformat()
+    url = f"{_BASE}/v2/reference/news"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(url, params={
+                "ticker": ticker,
+                "published_utc.gte": f"{from_date}T00:00:00Z",
+                "published_utc.lte": f"{trade_date}T23:59:59Z",
+                "limit": limit,
+                "order": "desc",
+                "sort": "published_utc",
+                "apiKey": _key(),
+            })
+            r.raise_for_status()
+            data = r.json()
+    except Exception:
+        return []
+    return [
+        {
+            "title": item.get("title"),
+            "description": item.get("description"),
+            "published_utc": item.get("published_utc"),
+            "publisher": item.get("publisher", {}).get("name"),
+        }
+        for item in data.get("results", [])
+    ]

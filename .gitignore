@@ -216,3 +216,25 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ── Next.js / Node ──────────────────────────────────────────────
+node_modules/
+.next/
+out/
+frontend/.next/
+frontend/out/
+frontend/node_modules/
+
+# Next.js build output
+.vercel
+
+# TypeScript auto-generated (committed per Next.js recommendation, but safe to ignore)
+# frontend/next-env.d.ts
+
+# ── OS / Editor ─────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.local
+
+# ── Docker ──────────────────────────────────────────────────────
+docker-compose.override.yml

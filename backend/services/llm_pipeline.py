@@ -29,7 +29,10 @@ Respond with only the JSON array, no other text."""
 def _get_client() -> openai.OpenAI:
     global _client
     if _client is None:
-        _client = openai.OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+        _client = openai.OpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=os.environ["OPENROUTER_API_KEY"],
+        )
     return _client
 
 
@@ -66,7 +69,7 @@ def run_attribution(context: dict) -> list[dict]:
     client = _get_client()
 
     response = client.chat.completions.create(
-        model="gpt-4o",
+        model="openai/gpt-4o",
         max_tokens=1024,
         messages=[
             {"role": "system", "content": _SYSTEM_PROMPT},
@@ -77,4 +80,10 @@ def run_attribution(context: dict) -> list[dict]:
         ],
     )
 
-    return json.loads(response.choices[0].message.content)
+    raw = response.choices[0].message.content.strip()
+    if raw.startswith("```"):
+        raw = raw.split("```")[1]
+        if raw.startswith("json"):
+            raw = raw[4:]
+        raw = raw.strip()
+    return json.loads(raw)
